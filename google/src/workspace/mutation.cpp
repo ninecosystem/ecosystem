@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <sys/file.h>
@@ -267,12 +268,11 @@ namespace mutation_support {
         );
         if (!errors.empty())
             return false;
-        for (const auto& file : files)
-            if (!check_scaffold_destination(
-                    file.path, fs::file_type::regular, report
-                ))
-                return false;
-        return true;
+        return std::ranges::all_of(files, [&](const scaffold_file& file) {
+            return check_scaffold_destination(
+                file.path, fs::file_type::regular, report
+            );
+        });
     }
 
     void extend_owned_scope(
@@ -832,10 +832,10 @@ using namespace mutation_support;
 mutation_transaction::mutation_transaction(
     const std::filesystem::path& project_root
 )
-    : root_(project_root) {
-    errors_ = validate_local_output_paths(
-        root_, { "mutation.lock", "mutation.journal" }
-    );
+    : root_(project_root)
+    , errors_(validate_local_output_paths(
+          project_root, { "mutation.lock", "mutation.journal" }
+      )) {
     if (!errors_.empty())
         return;
     const auto state = local_state_dir(root_);
@@ -957,31 +957,31 @@ string_list
 mutation_transaction::undo(const std::vector<entry>& entries) const {
     string_list messages;
     std::vector<fs::path> directories;
-    for (auto item = entries.rbegin(); item != entries.rend(); ++item) {
-        if (item->hash.empty()) {
-            directories.push_back(item->path);
+    for (const auto& item : std::views::reverse(entries)) {
+        if (item.hash.empty()) {
+            directories.push_back(item.path);
             continue;
         }
-        if (!item->created_directory.empty())
-            directories.push_back(item->created_directory);
-        const auto path = root_ / item->path;
+        if (!item.created_directory.empty())
+            directories.push_back(item.created_directory);
+        const auto path = root_ / item.path;
         std::error_code error;
         if (!fs::is_regular_file(path, error))
             continue;
         std::string read_error;
         const auto contents = read_text_file(path, &read_error);
-        if (!read_error.empty() || content_hash(contents) != item->hash) {
+        if (!read_error.empty() || content_hash(contents) != item.hash) {
             messages.push_back(
-                "kept " + item->path.generic_string()
+                "kept " + item.path.generic_string()
                 + ": changed after it was written"
             );
             continue;
         }
         fs::remove(path, error);
         messages.push_back(
-            error ? "unable to remove " + item->path.generic_string() + ": "
+            error ? "unable to remove " + item.path.generic_string() + ": "
                     + error.message()
-                  : "rolled back " + item->path.generic_string()
+                  : "rolled back " + item.path.generic_string()
         );
     }
     // A created directory goes only when nothing but directories remain.

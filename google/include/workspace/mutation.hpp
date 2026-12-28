@@ -65,7 +65,7 @@ private:
     string_list recovered_;
 
     bool save_journal(std::string* error_message) const;
-    string_list undo(const std::vector<entry>& entries) const;
+    [[nodiscard]] string_list undo(const std::vector<entry>& entries) const;
 };
 
 struct add_component_options {

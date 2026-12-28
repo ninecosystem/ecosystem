@@ -347,7 +347,7 @@ sync_project(const fs::path& project_root, const manifest& value) try {
     return publish_outputs(project_root, files, false);
 } catch (const std::exception& failure) {
     sync_report report;
-    report.errors.push_back(failure.what());
+    report.errors.emplace_back(failure.what());
     return report;
 }
 

@@ -87,13 +87,13 @@ std::vector<std::string> publish_staged_texts(std::list<staged_text>& staged) {
         for (; next != staged.end(); ++next)
             next->publish();
     } catch (const std::exception& failure) {
-        errors.push_back(failure.what());
+        errors.emplace_back(failure.what());
         while (next != staged.begin()) {
             --next;
             try {
                 next->restore();
             } catch (const std::exception& recovery) {
-                errors.push_back(recovery.what());
+                errors.emplace_back(recovery.what());
             }
         }
     }

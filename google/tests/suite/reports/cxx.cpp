@@ -5,7 +5,7 @@ namespace ecosystem_test_support {
 
 void test_cli_reports_follow_selected_features() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_sample_build_project(
         root, "sample",
         "#if SAMPLE_FEATURE_MATH\n#include <value.hpp>\n#endif\nint main(){}\n"

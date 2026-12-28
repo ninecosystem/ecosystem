@@ -60,7 +60,7 @@ namespace {
 
 void test_source_facade_installs_split_template_for_unseen_consumer() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_source_dependency_fixture(root);
     const auto provider = root / "provider";
     auto manifest = json::parse(read_text(provider / "manifest.json"));

@@ -211,7 +211,7 @@ void test_dependency_report_lifts_include_evidence_to_artifacts() {
 
 void test_dependency_report_records_owned_declaration_types() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_dependency_fixture(root);
     write_text(
         root / "core/include/base/types.hpp",
@@ -350,7 +350,7 @@ void test_dependency_report_records_owned_declaration_types() {
 
 void test_dependency_report_binds_calls_to_owned_declarations() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_dependency_fixture(root);
     write_text(
         root / "core/include/base/api.hpp",
@@ -407,7 +407,7 @@ void test_dependency_report_binds_calls_to_owned_declarations() {
 
 void test_dependency_report_combines_configured_commands() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_dependency_fixture(root);
     const auto file = "core/src/unused/unused.cpp";
     write_text(
@@ -533,7 +533,7 @@ void test_dependency_report_combines_configured_commands() {
 
 void test_dependency_report_covers_branches_hints_and_attachment() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     write_dependency_fixture(root);
     const auto file = "core/src/unused/unused.cpp";
     write_text(
@@ -593,12 +593,13 @@ void test_dependency_report_covers_branches_hints_and_attachment() {
                     "-o", "one.o" } } } }
         ).dump()
     );
-    const auto collect = [&](std::vector<std::vector<std::string>> hints) {
-        return ecosystem::analyze_include_dependencies(
-            *loaded.value, root, ecosystem::artifact_ref { "core", "unused" },
-            "debug", hints
-        );
-    };
+    const auto collect
+        = [&](const std::vector<std::vector<std::string>>& hints) {
+              return ecosystem::analyze_include_dependencies(
+                  *loaded.value, root,
+                  ecosystem::artifact_ref { "core", "unused" }, "debug", hints
+              );
+          };
     const auto statuses = [&](const ecosystem::dependency_report& report) {
         std::map<unsigned, std::string> result;
         for (const auto& range : report.coverage.at("branches"))
@@ -848,7 +849,7 @@ void test_repository_requires_core_or_app_source_block() {
 
 void test_source_domain_contract_and_facade() {
     temp_dir root;
-    const auto project = root.path();
+    const auto& project = root.path();
     write_text(
         project / "google/tool/src/main.cpp", "int main() { return 0; }\n"
     );
@@ -911,7 +912,7 @@ void test_source_domain_contract_and_facade() {
     const auto source = ecosystem::local_developer_source_dir(project);
     std::string error;
     const auto generate
-        = [&](std::optional<ecosystem::artifact_ref> selection) {
+        = [&](const std::optional<ecosystem::artifact_ref>& selection) {
               return ecosystem::ensure_local_developer_surface(
                   project, *valid.value, &error, selection
               );
@@ -1254,8 +1255,8 @@ void test_build_model_verifies_configured_targets_against_ownership() {
            "model.foreign_source core:base core/src/engine/engine.cpp",
            "model.foreign_source core:base core/tests/base/base_tests.cpp",
            "model.missing_source core:base core/src/base/base.cpp",
-           "model.missing_source core:base "
-           "core/benchmarks/base/base_bench.cpp" })
+           ("model.missing_source core:base "
+            "core/benchmarks/base/base_bench.cpp") })
         require_true(
             rules.contains(expected),
             std::string("expected build-model finding: ") + expected + "\n"

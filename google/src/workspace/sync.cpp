@@ -455,8 +455,7 @@ namespace sync_support {
         std::vector<std::string> resource_alias_lines;
         auto uri_path = module.uri;
         std::replace(uri_path.begin(), uri_path.end(), '.', '/');
-        for (std::size_t index = 0; index < files.size(); ++index) {
-            const fs::path& file = files.at(index);
+        for (const auto& file : files) {
             qml_file_lines.push_back(source_path_expression(
                 source_root_expression, project_root, file
             ));
@@ -1014,7 +1013,7 @@ namespace sync_support {
     std::string cmake_bracket(const std::string& text) {
         std::string equal = "=";
         while (text.find("]" + equal + "]") != std::string::npos)
-            equal += "=";
+            equal += '=';
         return "[" + equal + "[" + text + "]" + equal + "]";
     }
 

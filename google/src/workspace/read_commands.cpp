@@ -1467,12 +1467,13 @@ namespace command_support {
         if (activity.find('.') == std::string::npos) {
             activity.insert(activity.begin(), '.');
         }
+        const auto component = package + "/" + activity;
         std::istringstream lines(badging.output);
         for (std::string line; std::getline(lines, line);) {
             if (trim_copy(line) == "application-debuggable")
-                return android_launcher { package + "/" + activity, true };
+                return android_launcher { component, true };
         }
-        return android_launcher { package + "/" + activity, false };
+        return android_launcher { component, false };
     }
 
     bool android_wait_for_boot(

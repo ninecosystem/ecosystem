@@ -34,7 +34,7 @@ string_list validate_source_blocks(
     const manifest& value, const std::filesystem::path& project_root
 );
 std::string source_block(const artifact& value);
-bool declares_qt_runtime(const artifact& value);
+bool declares_qt_runtime(const artifact& owner);
 bool uses_source_domains(const manifest& value);
 bool forbidden_source_direction(const std::string& from, const std::string& to);
 string_list validate_manifest_paths(

@@ -198,7 +198,7 @@ namespace {
         const source_dependency& dependency, const fs::path& state,
         const json& intent, const std::string& local
     ) {
-        const auto source = state / "source";
+        auto source = state / "source";
         const auto selection = state / "selection.json";
         const auto input
             = fs::path(local.empty() ? dependency.repository : local)

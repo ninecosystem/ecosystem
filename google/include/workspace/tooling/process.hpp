@@ -68,11 +68,11 @@ public:
     scoped_output_capture(const scoped_output_capture&) = delete;
     scoped_output_capture& operator=(const scoped_output_capture&) = delete;
 
-    const std::string& text() const { return text_; }
+    [[nodiscard]] const std::string& text() const { return text_; }
 
     static scoped_output_capture* active();
 
-    bool reserves_stdin() const { return reserve_stdin_; }
+    [[nodiscard]] bool reserves_stdin() const { return reserve_stdin_; }
 
 private:
     friend class scoped_command_log;

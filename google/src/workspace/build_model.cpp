@@ -384,12 +384,11 @@ build_model_report read_build_model(
     const auto generated_build = normalized_path(build_dir);
     const auto generated_state = normalized_path(local_state_dir(project_root));
     const auto ignored = [&](const fs::path& path) {
-        for (const auto* directory : { &generated_build, &generated_state }) {
-            const auto relative = path.lexically_relative(*directory);
-            if (!relative.empty() && *relative.begin() != "..")
-                return true;
-        }
-        return false;
+        const auto inside = [&](const fs::path& directory) {
+            const auto relative = path.lexically_relative(directory);
+            return !relative.empty() && *relative.begin() != "..";
+        };
+        return inside(generated_build) || inside(generated_state);
     };
     const auto root = normalized_path(project_root);
     for (const auto& item : value.artifacts) {
@@ -534,7 +533,9 @@ build_model_report read_build_model(
             if (!observed)
                 report.findings.push_back(finding(
                     "model.missing_link", id, dependency,
-                    name + " does not depend on declared " + link
+                    std::string(name)
+                        .append(" does not depend on declared ")
+                        .append(link)
                 ));
         }
         // A companion compiles the owner's module plus its own check sources.

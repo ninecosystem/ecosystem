@@ -34,7 +34,7 @@ void test_mutate_add_module_updates_manifest_and_files() {
 
 void test_mutate_scaffolds_preflight_destinations_and_preserve_model() {
     temp_dir project;
-    const auto root = project.path();
+    const auto& root = project.path();
     auto model = sample_manifest();
     const auto original = ecosystem::to_json(model);
     fs::create_directories(root / "src/feature.cpp");
@@ -100,7 +100,7 @@ void test_mutate_scaffolds_preflight_destinations_and_preserve_model() {
 
 void test_mutate_failed_manifest_save_rolls_back_scaffold() {
     temp_dir project;
-    const auto root = project.path();
+    const auto& root = project.path();
     auto model = sample_build_manifest("sample");
     write_text(root / "src/main.cpp", "int main() {}\n");
     model.description = std::string(2048, 'x');
@@ -156,7 +156,7 @@ void test_mutate_failed_manifest_save_rolls_back_scaffold() {
 
 void test_mutate_transaction_serializes_and_recovers_interruption() {
     temp_dir project;
-    const auto root = project.path();
+    const auto& root = project.path();
     auto model = sample_build_manifest("sample");
     write_text(root / "src/main.cpp", "int main() {}\n");
     std::string error;

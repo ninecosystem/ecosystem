@@ -281,8 +281,12 @@ validate_source_blocks(const manifest& value, const fs::path& project_root) {
         if (domains ? (block != "google" && block != "qt")
                     : (block != "core" && block != "app")) {
             errors.push_back(
-                "artifact " + id + " root '" + item.root
-                + "' is outside the source blocks " + allowed
+                std::string("artifact ")
+                    .append(id)
+                    .append(" root '")
+                    .append(item.root)
+                    .append("' is outside the source blocks ")
+                    .append(allowed)
             );
             continue;
         }

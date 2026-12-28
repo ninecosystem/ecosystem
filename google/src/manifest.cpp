@@ -223,8 +223,12 @@ namespace manifest_support {
             const auto& item = object.at(field).at(index);
             if (!item.is_string()) {
                 errors->push_back(
-                    context + "." + field + "[" + std::to_string(index)
-                    + "] must be a string"
+                    std::string(context)
+                        .append(".")
+                        .append(field)
+                        .append("[")
+                        .append(std::to_string(index))
+                        .append("] must be a string")
                 );
                 continue;
             }
@@ -663,9 +667,9 @@ manifest_report load_manifest(const fs::path& manifest_path) {
             "invalid JSON in manifest: " + std::string(error.what())
         );
     } catch (const fs::filesystem_error& error) {
-        report.errors.push_back(error.what());
+        report.errors.emplace_back(error.what());
     } catch (const std::invalid_argument& error) {
-        report.errors.push_back(error.what());
+        report.errors.emplace_back(error.what());
     }
 
     return report;
@@ -1016,7 +1020,11 @@ string_list validate_manifest(const manifest& value) {
             int harnesses = 0;
             for (const auto& [name, enabled] : flags.items()) {
                 if (!enabled.is_boolean())
-                    errors.push_back(field + "." + name + " must be a boolean");
+                    errors.push_back(
+                        std::string(field).append(".").append(name).append(
+                            " must be a boolean"
+                        )
+                    );
                 else if (name != "gtest_main" && enabled.get<bool>())
                     ++harnesses;
             }
@@ -1322,8 +1330,14 @@ string_list validate_manifest(const manifest& value) {
                 const auto to = source_block(*target->second);
                 if (forbidden_source_direction(from, to))
                     errors.push_back(
-                        "forbidden " + from + " -> " + to
-                        + " dependency: " + ref + " -> " + link
+                        std::string("forbidden ")
+                            .append(from)
+                            .append(" -> ")
+                            .append(to)
+                            .append(" dependency: ")
+                            .append(ref)
+                            .append(" -> ")
+                            .append(link)
                     );
             }
         }

@@ -1065,7 +1065,7 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
                                              "Choose Android target",
                                              marx_binary_path().string() };
             if (quiet)
-                command.push_back("--quiet");
+                command.emplace_back("--quiet");
             command.insert(command.end(), { "run", "android" });
             return ecosystem::capture_command_result(command, root.path());
         };

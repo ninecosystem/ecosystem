@@ -5,7 +5,7 @@ namespace ecosystem_test_support {
 
 void test_manifest_stabilization_contract() {
     temp_dir temporary;
-    const auto root = temporary.path();
+    const auto& root = temporary.path();
     write_text(root / "core/src/main.cpp", "int main() { return 0; }\n");
     json authored { { "id", "stabilized" },
                     { "description", "Strict conventional project" },
@@ -68,7 +68,7 @@ void test_manifest_stabilization_contract() {
             "nested check settings must fail closed"
         );
     }
-    write_text(root / "manifest.json", "{\"id\":\"first\",\"id\":\"second\"}");
+    write_text(root / "manifest.json", R"({"id":"first","id":"second"})");
     require_contains(
         join_lines(ecosystem::load_manifest(root / "manifest.json").errors),
         "duplicate manifest key", "duplicate keys never silently choose intent"

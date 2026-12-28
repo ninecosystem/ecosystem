@@ -294,7 +294,7 @@ namespace package_surface_render_support {
                 link_lines += rule.support_component_line_prefix;
                 link_lines += rule.support_component_value_prefix;
                 link_lines += value;
-                link_lines += "\n";
+                link_lines += '\n';
             }
         }
         link_lines += conditional_surface_lines_block(
@@ -333,7 +333,7 @@ namespace package_surface_render_support {
         }
         stream += newline_terminated_lines(rule.pre_target_lines);
         if (rule.blank_line_before_target) {
-            stream += "\n";
+            stream += '\n';
         }
         stream += render_static_support_target(
             rule.support_target, options.imported_support_targets, error_message
@@ -360,7 +360,7 @@ namespace package_surface_render_support {
         if (options.qt_automation
             && !rule.component_rule.qt_automation_lines.empty()) {
             if (rule.component_rule.blank_line_before_qt_automation) {
-                qt_automation_block += "\n";
+                qt_automation_block += '\n';
             }
             qt_automation_block += newline_terminated_lines(
                 rule.component_rule.qt_automation_lines
@@ -454,7 +454,7 @@ namespace package_surface_render_support {
                     );
                     body
                         += rule.profile_rule.component_find_package_line_suffix;
-                    body += "\n";
+                    body += '\n';
                 }
             } else {
                 body += render_component_find_package_block(

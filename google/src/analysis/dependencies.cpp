@@ -592,7 +592,7 @@ dependency_report analyze_include_dependencies(
         const bool forbidden = forbidden_source_direction(from_block, to_block);
         json evidence = json::array();
         for (const auto& [owner, include] : edge.evidence) {
-            const auto target = owners.at(include.included);
+            const auto& target = owners.at(include.included);
             evidence.push_back(
                 json { { "file", owner->relative.generic_string() },
                        { "line", include.line },
@@ -619,9 +619,18 @@ dependency_report analyze_include_dependencies(
             auto finding = finding_for(
                 "deps.forbidden_direction", "warning", *first_owner, first_edge,
                 target,
-                from_block + " artifact " + pair.from + " includes " + to_block
-                    + " artifact " + pair.to + "; " + from_block
-                    + "/ must remain independent of " + to_block + "/"
+                std::string(from_block)
+                    .append(" artifact ")
+                    .append(pair.from)
+                    .append(" includes ")
+                    .append(to_block)
+                    .append(" artifact ")
+                    .append(pair.to)
+                    .append("; ")
+                    .append(from_block)
+                    .append("/ must remain independent of ")
+                    .append(to_block)
+                    .append("/")
             );
             finding.measurements = { { "from", pair.from },
                                      { "to", pair.to },
@@ -704,8 +713,13 @@ dependency_report analyze_include_dependencies(
             finding.file = "manifest.json";
             finding.entity_kind = "dependency";
             finding.entity = to;
-            finding.message = from + " declares " + to
-                + " but no owned file includes it (link-only or stale edge)";
+            finding.message = std::string(from)
+                                  .append(" declares ")
+                                  .append(to)
+                                  .append(
+                                      " but no owned file includes it "
+                                      "(link-only or stale edge)"
+                                  );
             finding.category = "dependencies";
             finding.severity = "hint";
             finding.measurements = { { "from", from }, { "to", to } };

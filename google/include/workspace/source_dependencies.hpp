@@ -15,7 +15,7 @@ struct source_dependency {
     std::string package;
     artifact_ref artifact;
 
-    std::string imported_target() const;
+    [[nodiscard]] std::string imported_target() const;
 };
 
 std::optional<source_dependency> source_dependency_for(const artifact& value);

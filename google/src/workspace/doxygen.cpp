@@ -96,7 +96,7 @@ namespace doxygen_support {
                     "unable to read Doxygen input: " + relative.generic_string()
                 );
             if (!result.empty())
-                result += " ";
+                result += ' ';
             result += quote(relative.generic_string());
         }
         return result;
