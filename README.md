@@ -47,12 +47,12 @@ consume those targets with `find_package`.
 
 ## Integration
 
-[Ecosystem-Bot](https://github.com/ninecosystem/ecosystem-bot) maintains the
+`ninecosystem/ecosystem-bot` maintains the
 GitHub actions, workflow templates and their regression fixtures. Its deploy
 tool checks the generated copies shipped with Ecosystem. The workflow in
 `.github/workflows` calls a pinned Bot revision.
 
 `marx prerelease` prints the attempt summary and the path to the prepared
-input. [Ecosystem-Release](https://github.com/ninecosystem/ecosystem-release)
+input. `ninecosystem/ecosystem-release`
 consumes this input for planning, verification and local packaging. Preparation
 alone grants no publication authority.

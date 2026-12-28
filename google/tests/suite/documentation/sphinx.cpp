@@ -16,11 +16,21 @@ void test_stable_documentation_self_contained() {
         project
     );
     require_true(fixtures.exit_code == 0, fixtures.output);
-    const auto actual = ecosystem::capture_command_result(
-        { "python3", validator.string(), (project / "assets/docs").string() },
-        project
+    // Validate the public entry point in isolation. Relative links must
+    // resolve without a checkout of the source tree or either companion.
+    temp_dir standalone;
+    write_text(
+        standalone.path() / "index.md", read_text(project / "README.md")
     );
-    require_true(actual.exit_code == 0, actual.output);
+    const auto validate = [&](const fs::path& unit) {
+        const auto actual = ecosystem::capture_command_result(
+            { "python3", validator.string(), unit.string() }, project
+        );
+        require_true(actual.exit_code == 0, actual.output);
+    };
+    validate(standalone.path());
+    if (fs::exists(project / "assets/docs"))
+        validate(project / "assets/docs");
 }
 
 void write_fake_sphinx(const fs::path& path) {

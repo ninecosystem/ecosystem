@@ -1414,7 +1414,7 @@ void test_managed_android_sources() {
 // probe. Neither the provider sources nor their build trees survive relocation.
 void test_relocated_facade_packages() {
     temp_dir fixture;
-    const auto root = fixture.path();
+    const auto& root = fixture.path();
     const auto prefix = root / "install";
     const auto install = [&](const fs::path& project) {
         const auto loaded = ecosystem::load_manifest(project / "manifest.json");
@@ -1510,6 +1510,14 @@ monitor::qt::gui_heartbeat::gui_heartbeat(QObject* owner) : QObject(owner) {}
     install(events);
     const auto sdk = root / "relocated SDK";
     fs::rename(prefix, sdk);
+    for (const auto& entry : fs::recursive_directory_iterator(sdk)) {
+        if (entry.path().extension() == ".cmake")
+            require_not_contains(
+                read_text(entry.path()), root.string(),
+                "relocated exports must be independent of the original "
+                "provider, build and installation paths"
+            );
+    }
     test_real_facade_packages(sdk);
 }
 
