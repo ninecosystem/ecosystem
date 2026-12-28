@@ -11,3 +11,8 @@ set_property(SOURCE google/src/workspace/template_text.cpp APPEND PROPERTY COMPI
     "ECOSYSTEM_BUILD_ROOT=\"${CMAKE_CURRENT_BINARY_DIR}\""
     "ECOSYSTEM_SOURCE_TEMPLATE_ROOT=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/templates\""
     "ECOSYSTEM_INSTALL_TEMPLATE_PATH=\"../share/ecosystem/templates\"")
+
+find_package(LLVM CONFIG REQUIRED)
+find_package(Clang CONFIG REQUIRED)
+target_include_directories(ecosystem_core SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
+target_link_libraries(ecosystem_core PUBLIC libclang)

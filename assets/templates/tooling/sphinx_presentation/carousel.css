@@ -1,0 +1,68 @@
+.ecosystem-carousel {
+    margin-block: 1.5rem;
+    max-width: 100%;
+}
+.ecosystem-carousel .carousel-controls {
+    align-items: center;
+    gap: 1rem;
+    justify-content: space-between;
+    margin-block-end: .75rem;
+}
+.ecosystem-carousel .carousel-controls:not([hidden]) {
+    display: flex;
+}
+.ecosystem-carousel button {
+    border: 1px solid currentColor;
+    border-radius: .25rem;
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    font: inherit;
+    padding: .5rem .75rem;
+}
+.ecosystem-carousel button:disabled {
+    cursor: default;
+    opacity: .45;
+}
+.ecosystem-carousel :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+}
+.ecosystem-carousel .carousel-track {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.ecosystem-carousel .carousel-ready {
+    display: grid;
+    grid-auto-columns: 100%;
+    grid-auto-flow: column;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+}
+.ecosystem-carousel .carousel-slide {
+    box-sizing: border-box;
+    margin: 0;
+    min-width: 0;
+    padding: .25rem;
+    scroll-snap-align: start;
+}
+.ecosystem-carousel figure {
+    margin: 0;
+}
+.ecosystem-carousel img,
+.ecosystem-carousel video {
+    display: block;
+    max-height: 30rem;
+    max-width: 100%;
+    object-fit: contain;
+    margin-inline: auto;
+}
+.ecosystem-carousel figcaption {
+    padding-block: .75rem;
+}
+@media print {
+    .ecosystem-carousel .carousel-controls { display: none !important; }
+    .ecosystem-carousel .carousel-ready { display: block; overflow: visible; }
+}
