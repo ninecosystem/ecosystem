@@ -1,0 +1,1023 @@
+#include "workspace/write_commands.hpp"
+
+#include "command_internal.hpp"
+#include "workspace/source_dependencies.hpp"
+#include "workspace/sync.hpp"
+#include "workspace/tex.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+namespace ecosystem {
+
+namespace write_commands_support {
+
+    bool load_mutable_manifest(
+        const std::filesystem::path& project_root, manifest* manifest_value,
+        std::ostream& err
+    ) {
+        int load_status = 0;
+        *manifest_value = command_support::load_current_manifest(
+            project_root, err, &load_status
+        );
+        return load_status == 0;
+    }
+
+    /// Takes the project's mutation lock and reports what recovery of an
+    /// interrupted earlier mutation removed or kept.
+    bool begin_mutation(
+        const mutation_transaction& transaction, std::ostream& out,
+        std::ostream& err
+    ) {
+        for (const auto& line : transaction.recovered())
+            out << "recovered interrupted mutation: " << line << "\n";
+        for (const auto& message : transaction.errors())
+            command_support::print_error(
+                err, command_error::task_failed, message
+            );
+        return transaction.errors().empty();
+    }
+
+    command_error emit_mutation_report(
+        const std::filesystem::path& project_root,
+        const std::string& actor_name, manifest* manifest_value,
+        const mutation_report& report, mutation_transaction& transaction,
+        std::ostream& out, std::ostream& err
+    ) {
+        for (const auto& file : report.written_files)
+            out << "wrote "
+                << file.lexically_relative(project_root).generic_string()
+                << "\n";
+        // Any failure leaves the previous authored state: files this
+        // mutation created are removed unless changed since.
+        const auto abandon
+            = [&](const command_error status, const string_list& messages) {
+                  for (const auto& message : messages)
+                      command_support::print_error(err, status, message);
+                  for (const auto& line : transaction.rollback())
+                      out << line << "\n";
+                  return status;
+              };
+        if (!report.errors.empty())
+            return abandon(command_error::invalid_request, report.errors);
+
+        if (!report.written_files.empty()) {
+            const auto discovery_errors
+                = discover_owned_files(manifest_value, project_root);
+            if (!discovery_errors.empty())
+                return abandon(
+                    command_error::invalid_request, discovery_errors
+                );
+        }
+
+        if (report.changed_manifest) {
+            const string_list validation_errors
+                = validate_manifest(*manifest_value);
+            if (!validation_errors.empty())
+                return abandon(
+                    command_error::invalid_request, validation_errors
+                );
+            if (!transaction.manifest_unchanged())
+                return abandon(
+                    command_error::task_failed,
+                    { "manifest.json changed since this mutation read it" }
+                );
+
+            std::string error_message;
+            if (!save_manifest(
+                    project_root / "manifest.json", *manifest_value,
+                    &error_message
+                ))
+                return abandon(command_error::task_failed, { error_message });
+            out << "updated manifest.json\n";
+        }
+        std::string commit_error;
+        if (!transaction.commit(&commit_error)) {
+            command_support::print_error(
+                err, command_error::task_failed, commit_error
+            );
+            return command_error::task_failed;
+        }
+
+        if (report.changed_manifest) {
+            out << "next: " << actor_name << " sync\n";
+        }
+        return command_error::ok;
+    }
+
+} // namespace write_commands_support
+
+command_error run_format(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    const std::optional<artifact_ref>& requested_artifact, std::ostream& out,
+    std::ostream& err
+) {
+    return command_support::run_format_files(
+        project_root, manifest_value, requested_artifact, true, out, err
+    );
+}
+
+command_error run_workspace_format(
+    const workspace_context& workspace, const workspace_scope& scope,
+    std::ostream& out, std::ostream& err
+) {
+    const auto validity = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok)
+        return validity;
+    command_error status = command_error::ok;
+    for (const auto* project : selected_workspace_projects(workspace, scope)) {
+        const auto artifacts = workspace_artifacts_for_project(scope, project);
+        std::ostringstream project_out, project_err;
+        if (artifacts.empty()) {
+            status = command_support::combine_status(
+                status,
+                run_format(
+                    project->root, *project->manifest_value, std::nullopt,
+                    project_out, project_err
+                )
+            );
+        } else {
+            for (const auto& artifact : artifacts) {
+                status = command_support::combine_status(
+                    status,
+                    run_format(
+                        project->root, *project->manifest_value, artifact,
+                        project_out, project_err
+                    )
+                );
+            }
+        }
+        command_support::emit_workspace_project_output(
+            workspace, project, project_out, project_err, out, err
+        );
+    }
+    return status;
+}
+
+command_error run_sync(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    std::ostream& out, std::ostream& err
+) {
+    const sync_report report = sync_project(project_root, manifest_value);
+    if (!report.errors.empty()) {
+        for (const std::string& message : report.errors) {
+            command_support::print_error(
+                err, command_error::task_failed, message
+            );
+        }
+        return command_error::task_failed;
+    }
+    for (const std::filesystem::path& written_file : report.written_files) {
+        out << "wrote "
+            << written_file.lexically_relative(project_root).generic_string()
+            << "\n";
+    }
+    for (const std::filesystem::path& removed_file : report.removed_files) {
+        out << "removed "
+            << removed_file.lexically_relative(project_root).generic_string()
+            << "\n";
+    }
+    return command_error::ok;
+}
+
+command_error run_workspace_build(
+    const workspace_context& workspace, const std::string& profile,
+    const workspace_scope& scope, std::ostream& out, std::ostream& err,
+    const bool android_bundle
+) {
+    const command_error validity
+        = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok) {
+        return validity;
+    }
+
+    if (profile == "tex") {
+        if (!scope.artifact_filters.empty()) {
+            command_support::print_error(
+                err, command_error::invalid_request,
+                "TeX build does not support artifact filters"
+            );
+            return command_error::invalid_request;
+        }
+        command_error status = command_error::ok;
+        for (const auto* project :
+             selected_workspace_projects(workspace, scope)) {
+            std::ostringstream project_out, project_err;
+            const auto result
+                = build_tex(project->root, project_out, project_err);
+            if (result == command_error::unsupported_by_manifest
+                && scope.projects.empty()) {
+                out << project->identity()
+                    << ": skipped (no root-level TeX documents)\n";
+                continue;
+            }
+            status = command_support::combine_status(status, result);
+            command_support::emit_workspace_project_output(
+                workspace, project, project_out, project_err, out, err
+            );
+        }
+        return status;
+    }
+
+    if (!command_support::contains_string(
+            command_support::known_build_profiles, profile
+        )) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "unknown build profile: " + profile
+        );
+        return command_error::invalid_request;
+    }
+
+    const bool explicit_project_selection = !scope.projects.empty();
+    command_error status = command_error::ok;
+    for (const workspace_project* project :
+         selected_workspace_projects(workspace, scope)) {
+        const std::vector<artifact_ref> requested_artifacts
+            = workspace_artifacts_for_project(scope, project);
+        if (!explicit_project_selection && requested_artifacts.empty()
+            && !supports_build_profile(*project->manifest_value, profile)) {
+            out << project->identity() << ": skipped (profile unsupported)\n";
+            continue;
+        }
+
+        std::ostringstream project_out;
+        std::ostringstream project_err;
+        if (requested_artifacts.empty()) {
+            status = command_support::combine_status(
+                status,
+                run_build(
+                    project->root, *project->manifest_value, profile,
+                    std::nullopt, project_out, project_err, android_bundle
+                )
+            );
+        } else {
+            for (const artifact_ref& requested_artifact : requested_artifacts) {
+                status = command_support::combine_status(
+                    status,
+                    run_build(
+                        project->root, *project->manifest_value, profile,
+                        requested_artifact, project_out, project_err,
+                        android_bundle
+                    )
+                );
+                command_support::ensure_stream_trailing_newline(&project_out);
+                command_support::ensure_stream_trailing_newline(&project_err);
+            }
+        }
+        command_support::emit_workspace_project_output(
+            workspace, project, project_out, project_err, out, err
+        );
+    }
+    return status;
+}
+
+command_error run_workspace_prerelease(
+    const workspace_context& workspace, const workspace_scope& scope,
+    const std::optional<std::string>& version_base, std::ostream& out,
+    std::ostream& err
+) {
+    const command_error validity
+        = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok) {
+        return validity;
+    }
+
+    command_error status = command_error::ok;
+    for (const workspace_project* project :
+         selected_workspace_projects(workspace, scope)) {
+        const std::vector<artifact_ref> requested_artifacts
+            = workspace_artifacts_for_project(scope, project);
+        std::ostringstream project_out;
+        std::ostringstream project_err;
+        if (requested_artifacts.empty()) {
+            status = command_support::combine_status(
+                status,
+                run_prerelease(
+                    project->root, *project->manifest_value, std::nullopt,
+                    version_base, project_out, project_err
+                )
+            );
+        } else {
+            for (const artifact_ref& requested_artifact : requested_artifacts) {
+                status = command_support::combine_status(
+                    status,
+                    run_prerelease(
+                        project->root, *project->manifest_value,
+                        requested_artifact, version_base, project_out,
+                        project_err
+                    )
+                );
+                command_support::ensure_stream_trailing_newline(&project_out);
+                command_support::ensure_stream_trailing_newline(&project_err);
+            }
+        }
+        command_support::emit_workspace_project_output(
+            workspace, project, project_out, project_err, out, err
+        );
+    }
+    return status;
+}
+
+command_error run_workspace_benchmark(
+    const workspace_context& workspace, const workspace_scope& scope,
+    const string_list& passthrough_args, std::ostream& out, std::ostream& err
+) {
+    const command_error validity
+        = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok) {
+        return validity;
+    }
+
+    const bool explicit_project_selection = !scope.projects.empty();
+    command_error status = command_error::ok;
+    for (const workspace_project* project :
+         selected_workspace_projects(workspace, scope)) {
+        const std::vector<artifact_ref> requested_artifacts
+            = workspace_artifacts_for_project(scope, project);
+        if (!explicit_project_selection && requested_artifacts.empty()
+            && !has_benchmarks_enabled(*project->manifest_value)) {
+            out << project->identity()
+                << ": skipped (no benchmarks declared)\n";
+            continue;
+        }
+
+        std::ostringstream project_out;
+        std::ostringstream project_err;
+        if (requested_artifacts.empty()) {
+            status = command_support::combine_status(
+                status,
+                run_benchmark(
+                    project->root, *project->manifest_value, std::nullopt,
+                    passthrough_args, project_out, project_err
+                )
+            );
+        } else {
+            for (const artifact_ref& requested_artifact : requested_artifacts) {
+                status = command_support::combine_status(
+                    status,
+                    run_benchmark(
+                        project->root, *project->manifest_value,
+                        requested_artifact, passthrough_args, project_out,
+                        project_err
+                    )
+                );
+                command_support::ensure_stream_trailing_newline(&project_out);
+                command_support::ensure_stream_trailing_newline(&project_err);
+            }
+        }
+        command_support::emit_workspace_project_output(
+            workspace, project, project_out, project_err, out, err
+        );
+    }
+    return status;
+}
+
+command_error run_workspace_run(
+    const workspace_context& workspace, const std::string& profile,
+    const workspace_scope& scope,
+    const std::optional<std::string>& android_mode,
+    const string_list& passthrough_args, std::ostream& out, std::ostream& err
+) {
+    const command_error validity
+        = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok) {
+        return validity;
+    }
+
+    if (!command_support::contains_string(
+            command_support::known_build_profiles, profile
+        )) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "unknown build profile: " + profile
+        );
+        return command_error::invalid_request;
+    }
+    if (workspace_artifact_filter_count(scope) > 1U) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "run supports at most one workspace artifact filter"
+        );
+        return command_error::invalid_request;
+    }
+
+    const std::vector<const workspace_project*> selected
+        = selected_workspace_projects(workspace, scope);
+    if (selected.size() != 1U) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "run requires exactly one selected workspace project"
+        );
+        return command_error::invalid_request;
+    }
+
+    const workspace_project* project = selected.front();
+    out << "== " << project->identity() << " ("
+        << relative_workspace_path(workspace, project->root) << ") ==\n";
+    out.flush();
+    return run_run(
+        project->root, *project->manifest_value, profile,
+        workspace_single_artifact_for_project(scope, project), android_mode,
+        passthrough_args, out, err
+    );
+}
+
+command_error run_workspace_sync(
+    const workspace_context& workspace, const workspace_scope& scope,
+    std::ostream& out, std::ostream& err
+) {
+    const command_error validity
+        = validate_workspace_scope(workspace, scope, err);
+    if (validity != command_error::ok) {
+        return validity;
+    }
+
+    command_error status = command_error::ok;
+    for (const workspace_project* project :
+         selected_workspace_projects(workspace, scope)) {
+        const sync_report report
+            = sync_project(project->root, *project->manifest_value);
+        if (!report.errors.empty()) {
+            status = command_support::combine_status(
+                status, command_error::task_failed
+            );
+            for (const std::string& message : report.errors) {
+                command_support::print_error(
+                    err, command_error::task_failed,
+                    project->identity() + ": " + message
+                );
+            }
+            continue;
+        }
+        for (const std::filesystem::path& written_file : report.written_files) {
+            out << project->identity() << ": wrote "
+                << written_file.lexically_relative(workspace.root)
+                       .generic_string()
+                << "\n";
+        }
+        for (const std::filesystem::path& removed_file : report.removed_files) {
+            out << project->identity() << ": removed "
+                << removed_file.lexically_relative(workspace.root)
+                       .generic_string()
+                << "\n";
+        }
+    }
+    return status;
+}
+
+command_error run_add_component(
+    const std::filesystem::path& project_root, const std::string& actor_name,
+    const std::string& component_id, const add_component_options& options,
+    std::ostream& out, std::ostream& err
+) {
+    mutation_transaction transaction(project_root);
+    if (!write_commands_support::begin_mutation(transaction, out, err))
+        return command_error::task_failed;
+    manifest manifest_value;
+    if (!write_commands_support::load_mutable_manifest(
+            project_root, &manifest_value, err
+        )) {
+        return command_error::invalid_request;
+    }
+
+    const mutation_report report
+        = add_component(project_root, &manifest_value, component_id, options);
+    return write_commands_support::emit_mutation_report(
+        project_root, actor_name, &manifest_value, report, transaction, out, err
+    );
+}
+
+command_error run_add_module(
+    const std::filesystem::path& project_root, const std::string& actor_name,
+    const std::string& component_id, const std::string& module_path,
+    std::ostream& out, std::ostream& err
+) {
+    mutation_transaction transaction(project_root);
+    if (!write_commands_support::begin_mutation(transaction, out, err))
+        return command_error::task_failed;
+    manifest manifest_value;
+    if (!write_commands_support::load_mutable_manifest(
+            project_root, &manifest_value, err
+        )) {
+        return command_error::invalid_request;
+    }
+
+    const mutation_report report
+        = add_module(project_root, &manifest_value, component_id, module_path);
+    return write_commands_support::emit_mutation_report(
+        project_root, actor_name, &manifest_value, report, transaction, out, err
+    );
+}
+
+command_error run_add_files(
+    const std::filesystem::path& project_root, const std::string& actor_name,
+    const std::string& component_id, const std::string& module_path,
+    std::ostream& out, std::ostream& err
+) {
+    mutation_transaction transaction(project_root);
+    if (!write_commands_support::begin_mutation(transaction, out, err))
+        return command_error::task_failed;
+    manifest manifest_value;
+    if (!write_commands_support::load_mutable_manifest(
+            project_root, &manifest_value, err
+        )) {
+        return command_error::invalid_request;
+    }
+
+    const mutation_report report
+        = add_files(project_root, manifest_value, component_id, module_path);
+    return write_commands_support::emit_mutation_report(
+        project_root, actor_name, &manifest_value, report, transaction, out, err
+    );
+}
+
+command_error run_add_file_unit(
+    const std::filesystem::path& project_root, const std::string& actor_name,
+    const std::string& component_id, const std::string& unit_id,
+    const std::string& kind, std::ostream& out, std::ostream& err
+) {
+    mutation_transaction transaction(project_root);
+    if (!write_commands_support::begin_mutation(transaction, out, err))
+        return command_error::task_failed;
+    manifest manifest_value;
+    if (!write_commands_support::load_mutable_manifest(
+            project_root, &manifest_value, err
+        )) {
+        return command_error::invalid_request;
+    }
+
+    const mutation_report report = add_file_unit(
+        project_root, &manifest_value, component_id, unit_id, kind
+    );
+    return write_commands_support::emit_mutation_report(
+        project_root, actor_name, &manifest_value, report, transaction, out, err
+    );
+}
+
+command_error run_set_facade_entry(
+    const std::filesystem::path& project_root, const std::string& actor_name,
+    const artifact_ref& entry_ref, std::ostream& out, std::ostream& err
+) {
+    mutation_transaction transaction(project_root);
+    if (!write_commands_support::begin_mutation(transaction, out, err))
+        return command_error::task_failed;
+    manifest manifest_value;
+    if (!write_commands_support::load_mutable_manifest(
+            project_root, &manifest_value, err
+        )) {
+        return command_error::invalid_request;
+    }
+
+    const mutation_report report = set_facade_entry(&manifest_value, entry_ref);
+    return write_commands_support::emit_mutation_report(
+        project_root, actor_name, &manifest_value, report, transaction, out, err
+    );
+}
+
+command_error run_build(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    const std::string& profile,
+    const std::optional<artifact_ref>& requested_artifact, std::ostream& out,
+    std::ostream& err, const bool android_bundle
+) {
+    if (profile == "tex") {
+        if (requested_artifact) {
+            command_support::print_error(
+                err, command_error::invalid_request,
+                "TeX build does not support artifact filters"
+            );
+            return command_error::invalid_request;
+        }
+        return build_tex(project_root, out, err);
+    }
+    if (!command_support::contains_string(
+            command_support::known_build_profiles, profile
+        )) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "unknown build profile: " + profile
+        );
+        return command_error::invalid_request;
+    }
+    if (!supports_build_profile(manifest_value, profile)) {
+        command_support::print_error(
+            err, command_error::unsupported_by_manifest,
+            "manifest does not support build profile " + profile
+        );
+        err << "valid build profiles:";
+        for (const std::string& supported :
+             supported_build_profiles(manifest_value)) {
+            err << " " << supported;
+        }
+        err << "\n";
+        return command_error::unsupported_by_manifest;
+    }
+
+    const std::optional<resolved_artifact> resolved
+        = resolve_artifact(manifest_value, requested_artifact);
+    if (!resolved.has_value()) {
+        command_support::print_error(
+            err, command_error::invalid_request, "unknown artifact request"
+        );
+        return command_error::invalid_request;
+    }
+    if (android_bundle && resolved->artifact_value->kind != "qt_app") {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "--aab requires a qt_app artifact"
+        );
+        return command_error::invalid_request;
+    }
+
+    const bool with_tests = component_is_test_only(*resolved->artifact_value);
+    const bool with_benchmarks
+        = component_is_benchmark_only(*resolved->artifact_value);
+    command_error status = command_support::run_configure_build_tree(
+        project_root, manifest_value, profile, with_tests, false,
+        with_benchmarks, err,
+        profile == "android" ? std::nullopt : requested_artifact
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+    if (profile == "android" && resolved->artifact_value->kind == "qt_app") {
+        std::filesystem::path package_path;
+        status = command_support::build_android_package(
+            project_root, *resolved,
+            android_bundle ? command_support::android_package::aab
+                           : command_support::android_package::apk,
+            &package_path, out, err
+        );
+        if (status != command_error::ok)
+            return status;
+    } else if (!source_dependency_for(*resolved->artifact_value)) {
+        status = command_support::build_target(
+            project_root, profile, cmake_target_name(resolved->ref), err
+        );
+        if (status != command_error::ok) {
+            return status;
+        }
+    }
+
+    out << "built " << format_artifact_ref(resolved->ref) << " in "
+        << local_build_dir(project_root, profile)
+               .lexically_relative(project_root)
+               .generic_string()
+        << "\n";
+    return command_error::ok;
+}
+
+static command_error run_prerelease_attempt(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    const std::optional<artifact_ref>& requested_artifact,
+    const std::optional<std::string>& version_base, std::ostream& out,
+    std::ostream& err, json& summary,
+    const std::filesystem::path& preparation_dir
+) {
+    const std::optional<resolved_artifact> resolved
+        = resolve_artifact(manifest_value, requested_artifact);
+    if (!resolved.has_value()) {
+        command_support::print_error(
+            err, command_error::invalid_request, "unknown artifact request"
+        );
+        return command_error::invalid_request;
+    }
+    if (resolved->artifact_value->kind == "interface_lib") {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "product preparation does not support interface libraries"
+        );
+        return command_error::invalid_request;
+    }
+    summary["artifact"] = format_artifact_ref(resolved->ref);
+
+    std::string manifest_digest;
+    if (!preparation_dir.empty()) {
+        std::string error;
+        manifest_digest
+            = prepared_file_sha256(project_root / "manifest.json", &error);
+        if (manifest_digest.empty()) {
+            command_support::print_error(
+                err, command_error::task_failed, error
+            );
+            return command_error::task_failed;
+        }
+    }
+
+    const bool with_tests = component_is_test_only(*resolved->artifact_value);
+    const bool with_benchmarks
+        = component_is_benchmark_only(*resolved->artifact_value);
+    summary["stage"] = "configure";
+    const auto distribution = distribution_build_manifest(
+        select_local_features(project_root, manifest_value, resolved->ref),
+        resolved->ref
+    );
+    command_error status = command_support::run_configure_build_tree(
+        project_root, distribution, "release", with_tests, false,
+        with_benchmarks, err
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+    summary["stage"] = "build";
+    summary["build_artifact"] = format_artifact_ref(resolved->ref);
+    status = command_support::build_target(
+        project_root, "release", cmake_target_name(resolved->ref), err
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+
+    const std::string output_name
+        = artifact_output_name(*resolved->artifact_value);
+    const std::optional<std::filesystem::path> built_path
+        = artifact_output_path(
+            local_build_dir(project_root, "release"), *resolved->artifact_value,
+            output_name
+        );
+    if (!built_path.has_value()) {
+        command_support::print_error(
+            err, command_error::task_failed, "built artifact output is missing"
+        );
+        return command_error::task_failed;
+    }
+
+    for (const artifact_ref& companion :
+         distribution_artifacts(manifest_value, resolved->ref)) {
+        if (format_artifact_ref(companion)
+            == format_artifact_ref(resolved->ref)) {
+            continue;
+        }
+        summary["build_artifact"] = format_artifact_ref(companion);
+        status = command_support::build_target(
+            project_root, "release", cmake_target_name(companion), err
+        );
+        if (status != command_error::ok) {
+            return status;
+        }
+    }
+    std::string error_message;
+    std::filesystem::path input;
+    summary["stage"] = "prepare";
+    status = export_prepared_release_input(
+        project_root, manifest_value, *resolved, *built_path, preparation_dir,
+        manifest_digest, version_base, &input, &error_message
+    );
+    if (status != command_error::ok) {
+        command_support::print_error(err, status, error_message);
+        return status;
+    }
+    summary["stage"] = "prepared";
+    summary["release_ready"] = false;
+    summary["release_input"]
+        = input.lexically_relative(project_root).generic_string();
+    out << "prepared release input: "
+        << summary["release_input"].get<std::string>()
+        << "\npreparation only; upstream conformance and release "
+           "authorization remain unverified\n";
+    return command_error::ok;
+}
+
+command_error run_prerelease(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    const std::optional<artifact_ref>& requested_artifact,
+    const std::optional<std::string>& version_base, std::ostream& out,
+    std::ostream& err
+) {
+    namespace fs = std::filesystem;
+    const auto now_ms = [] {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::system_clock::now().time_since_epoch()
+        )
+            .count();
+    };
+    const auto started = now_ms();
+    fs::path attempt;
+    std::string error_message;
+    try {
+        const auto attempts = local_prerelease_dir(project_root) / "attempts";
+        const auto errors = validate_project_paths(
+            project_root, { attempts.lexically_relative(project_root) }
+        );
+        if (!errors.empty())
+            throw std::runtime_error(errors.front());
+        auto current = project_root;
+        for (const auto& part : attempts.lexically_relative(project_root)) {
+            current /= part;
+            if (fs::is_symlink(current))
+                throw std::runtime_error(
+                    "prerelease attempt path is a symlink: " + current.string()
+                );
+        }
+        fs::create_directories(attempts);
+        const std::string prefix
+            = std::to_string(started) + "-" + std::to_string(::getpid()) + "-";
+        for (int index = 0; index < 128; ++index) {
+            const auto candidate = attempts / (prefix + std::to_string(index));
+            if (fs::create_directory(candidate)) {
+                attempt = candidate;
+                break;
+            }
+        }
+        if (attempt.empty())
+            throw std::runtime_error(
+                "unable to allocate prerelease attempt directory"
+            );
+    } catch (const std::exception& error) {
+        command_support::print_error(
+            err, command_error::task_failed, error.what()
+        );
+        return command_error::task_failed;
+    }
+
+    const auto summary_path = attempt / "summary.json";
+    const auto log_path = attempt / "commands.log";
+    out << "prerelease summary: "
+        << summary_path.lexically_relative(project_root).generic_string()
+        << "\n";
+    out << "prerelease commands: "
+        << log_path.lexically_relative(project_root).generic_string() << "\n";
+    json summary { { "status", "running" },
+                   { "stage", "validate" },
+                   { "started_unix_ms", started },
+                   { "project", manifest_value.id },
+                   { "requested_artifact",
+                     requested_artifact.has_value()
+                         ? json(format_artifact_ref(*requested_artifact))
+                         : json(nullptr) },
+                   { "requested_version_base",
+                     version_base.has_value() ? json(*version_base)
+                                              : json(nullptr) },
+                   { "log", "commands.log" } };
+    // Replace the summary only after a complete write, preserving the initial
+    // running marker if final reporting fails or the process is interrupted.
+    const auto save_summary = [&]() {
+        const auto temporary = attempt / "summary.tmp";
+        if (!write_text_file(
+                temporary,
+                summary.dump(2, ' ', false, json::error_handler_t::replace)
+                    + "\n",
+                &error_message
+            ))
+            return false;
+        std::error_code error;
+        fs::rename(temporary, summary_path, error);
+        if (error) {
+            error_message
+                = "unable to publish prerelease summary: " + error.message();
+            return false;
+        }
+        return true;
+    };
+    if (!save_summary()) {
+        command_support::print_error(
+            err, command_error::task_failed, error_message
+        );
+        return command_error::task_failed;
+    }
+
+    scoped_command_log log(log_path);
+    std::ostringstream diagnostics;
+    auto status = command_error::task_failed;
+    try {
+        if (log.error().empty()) {
+            status = run_prerelease_attempt(
+                project_root, manifest_value, requested_artifact, version_base,
+                out, diagnostics, summary, attempt / "prepared"
+            );
+        }
+    } catch (const std::exception& error) {
+        command_support::print_error(
+            diagnostics, command_error::task_failed, error.what()
+        );
+    }
+    if (!log.error().empty())
+        command_support::print_error(
+            diagnostics, command_error::task_failed, log.error()
+        );
+    summary["status"] = status == command_error::ok ? "succeeded" : "failed";
+    summary["exit_code"] = exit_code(status);
+    summary["finished_unix_ms"] = now_ms();
+    summary["diagnostics"] = diagnostics.str();
+    err << diagnostics.str();
+    if (!save_summary()) {
+        // A summary failure cannot undo completed preparation. Retain the
+        // initial running marker so downstream discovery fails closed.
+        err << "warning: " << error_message << "; prerelease "
+            << (status == command_error::ok ? "was prepared" : "failed")
+            << "; initial summary retained at " << summary_path.string()
+            << "\n";
+    }
+    return status;
+}
+
+command_error run_run(
+    const std::filesystem::path& project_root, const manifest& manifest_value,
+    const std::string& profile,
+    const std::optional<artifact_ref>& requested_artifact,
+    const std::optional<std::string>& android_mode,
+    const string_list& passthrough_args, std::ostream& out, std::ostream& err
+) {
+    if (!command_support::contains_string(
+            command_support::known_build_profiles, profile
+        )) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "unknown build profile: " + profile
+        );
+        return command_error::invalid_request;
+    }
+    if (!supports_build_profile(manifest_value, profile)) {
+        command_support::print_error(
+            err, command_error::unsupported_by_manifest,
+            "manifest does not support build profile " + profile
+        );
+        err << "valid build profiles:";
+        for (const std::string& supported :
+             supported_build_profiles(manifest_value)) {
+            err << " " << supported;
+        }
+        err << "\n";
+        return command_error::unsupported_by_manifest;
+    }
+
+    const std::optional<resolved_artifact> resolved
+        = resolve_artifact(manifest_value, requested_artifact);
+    if (!resolved.has_value()) {
+        command_support::print_error(
+            err, command_error::invalid_request, "unknown artifact request"
+        );
+        return command_error::invalid_request;
+    }
+    if (!command_support::is_runnable_artifact(*resolved->artifact_value)) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "requested artifact is not runnable"
+        );
+        return command_error::invalid_request;
+    }
+    if (profile == "android") {
+        return command_support::run_android_artifact(
+            project_root, manifest_value, *resolved, android_mode,
+            passthrough_args, out, err
+        );
+    }
+    if (android_mode.has_value()) {
+        command_support::print_error(
+            err, command_error::invalid_request,
+            "--android-mode is only valid for marx run android"
+        );
+        return command_error::invalid_request;
+    }
+
+    const bool with_tests = component_is_test_only(*resolved->artifact_value);
+    const bool with_benchmarks
+        = component_is_benchmark_only(*resolved->artifact_value);
+    command_error status = command_support::run_configure_build_tree(
+        project_root, manifest_value, profile, with_tests, false,
+        with_benchmarks, err, requested_artifact
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+    status = command_support::build_target(
+        project_root, profile, cmake_target_name(resolved->ref), err
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+
+    const std::optional<std::filesystem::path> binary_path
+        = command_support::runnable_binary_path(
+            project_root, profile, *resolved
+        );
+    if (!binary_path.has_value()) {
+        command_support::print_error(
+            err, command_error::task_failed,
+            "built artifact is missing its executable output"
+        );
+        return command_error::task_failed;
+    }
+
+    status = command_support::run_runnable_binary(
+        local_build_dir(project_root, profile), *binary_path, passthrough_args,
+        err
+    );
+    if (status != command_error::ok) {
+        return status;
+    }
+
+    out << "ran " << format_artifact_ref(resolved->ref) << " from "
+        << binary_path->lexically_relative(project_root).generic_string()
+        << "\n";
+    return command_error::ok;
+}
+
+} // namespace ecosystem
