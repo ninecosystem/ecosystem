@@ -1,0 +1,112 @@
+{
+  "id": "ecosystem",
+  "description": "Self-hosting C++ project workflow with Marx and Engels.",
+  "install_artifacts": [
+    "engels:engels"
+  ],
+  "facade": "marx:marx",
+  "artifacts": [
+    {
+      "id": "core:core",
+      "kind": "static_lib",
+      "name": "ecosystem_core",
+      "root": "google",
+      "owns": [
+        "analysis",
+        "manifest",
+        "packages",
+        "workspace",
+        "tests/ecosystem_tests.cpp",
+        "tests/suite"
+      ],
+      "packages": {
+        "json": [
+          "nlohmann_json"
+        ],
+        "llvm_clang": [
+          "libclang"
+        ]
+      },
+      "tests": {
+        "selftest": true
+      }
+    },
+    {
+      "id": "frontend_support:cli_support",
+      "kind": "static_lib",
+      "name": "ecosystem_frontend_support",
+      "root": "google",
+      "owns": [
+        "cli/common_args",
+        "cli/actor_cli"
+      ],
+      "dependencies": [
+        "core:core"
+      ],
+      "packages": {
+        "cxxopts": [
+          "cxxopts"
+        ]
+      }
+    },
+    {
+      "id": "engels:cli",
+      "kind": "static_lib",
+      "root": "google",
+      "owns": [
+        "cli/engels_args",
+        "cli/engels_report_args",
+        "cli/engels_command",
+        "cli/engels_cli"
+      ],
+      "dependencies": [
+        "core:core",
+        "frontend_support:cli_support"
+      ],
+      "packages": {
+        "cxxopts": [
+          "cxxopts"
+        ]
+      }
+    },
+    {
+      "id": "engels:engels",
+      "kind": "exe",
+      "name": "engels",
+      "root": "google",
+      "entry": "src/cli/engels_main.cpp",
+      "dependencies": [
+        "engels:cli"
+      ]
+    },
+    {
+      "id": "marx:cli",
+      "kind": "static_lib",
+      "root": "google",
+      "owns": [
+        "cli/marx_args",
+        "cli/marx_command",
+        "cli/marx_cli"
+      ],
+      "dependencies": [
+        "core:core",
+        "frontend_support:cli_support"
+      ],
+      "packages": {
+        "cxxopts": [
+          "cxxopts"
+        ]
+      }
+    },
+    {
+      "id": "marx:marx",
+      "kind": "exe",
+      "name": "marx",
+      "root": "google",
+      "entry": "src/cli/marx_main.cpp",
+      "dependencies": [
+        "marx:cli"
+      ]
+    }
+  ]
+}
