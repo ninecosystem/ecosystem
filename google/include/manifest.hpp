@@ -44,8 +44,8 @@ struct source_ownership {
     string_list embed_assets {};
 };
 
-/// One record per flat namespace:artifact identity. Source intent and discovered
-/// files belong to that record; imports have no local ownership.
+/// One record per flat namespace:artifact identity. Source intent and
+/// discovered files belong to that record; imports have no local ownership.
 struct artifact {
     std::string id;
     std::string kind;

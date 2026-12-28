@@ -9,7 +9,8 @@
 
 namespace ecosystem {
 
-/// Values read from an existing CMake cache without reconfiguring its build tree.
+/// Values read from an existing CMake cache without reconfiguring its build
+/// tree.
 struct cmake_cache_snapshot {
     std::filesystem::path path;
     std::map<std::string, std::string> entries;

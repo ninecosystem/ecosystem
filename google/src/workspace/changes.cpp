@@ -366,7 +366,8 @@ json change_report(const fs::path& root, const manifest& value) {
                 full = true;
             }
             // A deleted or renamed path may no longer have a resolvable owner.
-            // Require full verification for deletions, renames and type changes.
+            // Require full verification for deletions, renames and type
+            // changes.
             if (status == "D" || status == "T" || fs::is_symlink(root / path)
                 || !fs::is_regular_file(root / path))
                 full = true;

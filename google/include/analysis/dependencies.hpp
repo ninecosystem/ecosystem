@@ -33,14 +33,16 @@ struct dependency_report {
     json coverage = json::object();
 };
 
-/// Compare observed dependencies with manifest ownership without modifying the project.
+/// Compare observed dependencies with manifest ownership without modifying the
+/// project.
 /// @param value Authored project and artifact declarations.
 /// @param project_root Base directory for resolving project files.
 /// @param requested_artifact Optional artifact restriction.
 /// @param build_profile Profile whose compilation commands supply the baseline.
 /// @param hints Additional argument lists, each appended independently to the
 /// first command for each analyzed file to exercise conditional branches.
-/// @return Observed edges and coverage, including errors that limit the evidence.
+/// @return Observed edges and coverage, including errors that limit the
+/// evidence.
 dependency_report analyze_include_dependencies(
     const manifest& value, const std::filesystem::path& project_root,
     const std::optional<artifact_ref>& requested_artifact,

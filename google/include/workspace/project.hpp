@@ -22,7 +22,8 @@ struct resolved_artifact {
 };
 
 /// Missing destinations are allowed; existing symlinks must resolve within the
-/// project. These checks are preflight validation, not protection against races.
+/// project. These checks are preflight validation, not protection against
+/// races.
 string_list validate_project_paths(
     const std::filesystem::path& project_root,
     const std::vector<std::filesystem::path>& relative_paths
@@ -95,7 +96,8 @@ std::vector<std::filesystem::path> format_candidate_files(
     const manifest& value, const std::filesystem::path& project_root,
     const std::optional<artifact_ref>& requested_artifact = std::nullopt
 );
-/// All owned C/C++ inputs, including missing files so callers can diagnose them.
+/// All owned C/C++ inputs, including missing files so callers can diagnose
+/// them.
 std::vector<std::filesystem::path> declared_cpp_files(
     const manifest& value, const std::filesystem::path& project_root,
     const std::optional<artifact_ref>& requested_artifact = std::nullopt

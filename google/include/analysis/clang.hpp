@@ -8,7 +8,8 @@
 
 namespace ecosystem {
 
-/// Diagnostics and declaration counts for a single translation unit under its owning artifact.
+/// Diagnostics and declaration counts for a single translation unit under its
+/// owning artifact.
 struct source_analysis {
     std::string file;
     std::string component_id;
@@ -37,7 +38,8 @@ struct component_analysis_summary {
     int namespace_count = 0;
 };
 
-/// Separates analysis failures in errors from compiler findings on individual sources.
+/// Separates analysis failures in errors from compiler findings on individual
+/// sources.
 struct cxx_analysis_report {
     std::string project_id;
     std::optional<artifact_ref> requested_artifact;
@@ -60,8 +62,8 @@ struct cxx_analysis_report {
     json execution = json::array();
 };
 
-/// Analyze the requested artifact or the whole project with the selected build profile.
-/// Test and benchmark sources are included only when requested.
+/// Analyze the requested artifact or the whole project with the selected build
+/// profile. Test and benchmark sources are included only when requested.
 cxx_analysis_report analyze_project_sources(
     const manifest& value, const std::filesystem::path& project_root,
     const std::optional<artifact_ref>& requested_artifact, bool include_tests,

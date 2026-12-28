@@ -11,7 +11,8 @@
 
 namespace ecosystem {
 
-/// Process exit categories shared by the command frontends. Numeric values are part of the CLI contract.
+/// Process exit categories shared by the command frontends. Numeric values are
+/// part of the CLI contract.
 enum class command_error {
     ok = 0,
     invalid_request = 2,
@@ -20,7 +21,8 @@ enum class command_error {
     task_failed = 5,
 };
 
-/// Discovery and version probing are independent. A tool can exist and fail its version probe.
+/// Discovery and version probing are independent. A tool can exist and fail its
+/// version probe.
 struct tool_status {
     std::string name;
     bool available = false;
@@ -30,7 +32,8 @@ struct tool_status {
     std::string version_error;
 };
 
-/// Child output and exit status. Output alone cannot distinguish failure from a silent success.
+/// Child output and exit status. Output alone cannot distinguish failure from a
+/// silent success.
 struct captured_command {
     int exit_code = -1;
     std::string output;

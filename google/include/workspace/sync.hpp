@@ -7,7 +7,8 @@
 
 namespace ecosystem {
 
-/// Tracks generated project files and any errors encountered while materializing them.
+/// Tracks generated project files and any errors encountered while
+/// materializing them.
 struct sync_report {
     std::vector<std::filesystem::path> written_files;
     std::vector<std::filesystem::path> removed_files;
