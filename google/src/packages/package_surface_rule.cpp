@@ -16,7 +16,8 @@ namespace package_surface_rule_support {
         const std::vector<std::string_view>& link_libraries = {},
         const std::vector<std::string_view>& include_directories = {},
         std::string_view condition = {},
-        const bool system_include_directories = false
+        const bool system_include_directories = false,
+        std::string_view link_option = {}
     ) {
         package_surface_target_rule target;
         target.name = name;
@@ -24,6 +25,7 @@ namespace package_surface_rule_support {
         target.include_directories = include_directories;
         target.condition = condition;
         target.system_include_directories = system_include_directories;
+        target.link_option = link_option;
         return target;
     }
 
@@ -192,7 +194,12 @@ namespace package_surface_rule_support {
                     { "find_package(OpenCV QUIET)" }, {},
                     make_surface_target_rule(
                         "ecosystem_optional_opencv", { "${OpenCV_LIBS}" },
-                        { "${OpenCV_INCLUDE_DIRS}" }, "OpenCV_FOUND"
+                        { "${OpenCV_INCLUDE_DIRS}" }, "OpenCV_FOUND", false,
+                        // Linux OpenCV packages can pull Qt 5 into Qt 6 apps
+                        // through unused HighGUI modules before main runs.
+                        "$<$<AND:$<PLATFORM_ID:Linux>,$<TARGET_EXISTS:Qt6::"
+                        "Core>>"
+                        ":LINKER:--as-needed>"
                     )
                 ),
             },

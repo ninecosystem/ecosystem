@@ -24,6 +24,7 @@ struct package_surface_target_rule {
     std::vector<std::string_view> include_directories;
     std::string_view condition;
     bool system_include_directories = false;
+    std::string_view link_option;
 };
 
 struct package_surface_component_rule {

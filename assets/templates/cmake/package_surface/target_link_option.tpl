@@ -1,0 +1,5 @@
+{{indent}}get_target_property(_ecosystem_link_options {{target_name}} INTERFACE_LINK_OPTIONS)
+{{indent}}if (NOT "{{option}}" IN_LIST _ecosystem_link_options)
+{{indent}}    target_link_options({{target_name}} INTERFACE "{{option}}")
+{{indent}}endif ()
+{{indent}}unset(_ecosystem_link_options)

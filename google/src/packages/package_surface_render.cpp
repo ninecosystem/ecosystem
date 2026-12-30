@@ -213,6 +213,17 @@ namespace package_surface_render_support {
         if (error_message != nullptr && !error_message->empty()) {
             return {};
         }
+        if (!target.link_option.empty()) {
+            body += render_package_surface_template(
+                "cmake/package_surface/target_link_option.tpl",
+                { { "indent", indent },
+                  { "target_name", std::string(target.name) },
+                  { "option", std::string(target.link_option) } },
+                error_message
+            );
+            if (error_message != nullptr && !error_message->empty())
+                return {};
+        }
         body += render_deduplicate_support_properties(
             std::string(target.name), indent, error_message
         );
